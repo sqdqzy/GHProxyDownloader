@@ -1,0 +1,2 @@
+# Keep the exact bytes on every platform (shell scripts, C sources, binaries).
+* -text

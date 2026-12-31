@@ -1,0 +1,12 @@
+# --- local build outputs / machine-specific files (deliverables in dist/ are tracked) ---
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/*.log
+windows/build/
+*.log
+
+# --- local agent workspace data ---
+.workbuddy/
