@@ -2167,6 +2167,7 @@ static void register_classes(void)
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLine, int nCmdShow)
 {
     (void)hPrevInstance;
+    (void)lpCmdLine; /* arguments are read via CommandLineToArgvW below */
     g_hinst = hInstance;
     SetProcessDPIAware();
     HDC screen = GetDC(NULL);
@@ -2174,14 +2175,22 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     ReleaseDC(NULL, screen);
     if (g_dpi < 96) g_dpi = 96;
 
-    /* Optional URL as command-line argument. */
-    if (lpCmdLine) {
-        wchar_t *s = lpCmdLine;
-        while (*s == L' ' || *s == L'"') s++;
-        copy_text(g_startup_arg, GH_MAX_URL, s);
-        size_t l = wcslen(g_startup_arg);
-        while (l > 0 && (g_startup_arg[l - 1] == L' ' || g_startup_arg[l - 1] == L'"')) g_startup_arg[--l] = 0;
-        if (g_startup_arg[0] == L'/' || g_startup_arg[0] == L'-') g_startup_arg[0] = 0;
+    /* Any command-line argument enables CLI mode (see cli.c); --gui asks for
+     * the window instead, optionally with a link prefilled in the URL box. */
+    g_startup_arg[0] = 0;
+    {
+        int argc = 0;
+        wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argv) {
+            if (argc > 1) {
+                int rc = gh_cli_main(argc, argv, g_startup_arg, GH_MAX_URL);
+                if (rc >= 0) {
+                    LocalFree(argv);
+                    return rc;
+                }
+            }
+            LocalFree(argv);
+        }
     }
 
     g_brBg = CreateSolidBrush(COL_BG);

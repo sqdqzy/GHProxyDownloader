@@ -22,6 +22,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define GH_APP_VERSION    L"1.1.0"
 #define GH_MIRROR_COUNT   34
 #define GH_ROUTE_DIRECT   GH_MIRROR_COUNT          /* direct GitHub, no proxy */
 #define GH_ROUTE_COUNT    (GH_MIRROR_COUNT + 1)     /* direct + 34 mirrors */
@@ -243,5 +244,15 @@ void speed_join(SpeedJob *sj);
 int gh_init_app_paths(wchar_t *base_dir, size_t base_cap,
                       wchar_t *download_dir, size_t dl_cap,
                       wchar_t *history_path, size_t hist_cap);
+
+/* ------------------------------------------------------------------ */
+/* Command-line mode (cli.c)                                           */
+/* ------------------------------------------------------------------ */
+/*
+ * Handles argv when the program is started with arguments.
+ * Returns the process exit code, or -1 when the GUI should start instead
+ * (--gui, with an optional prefilled startup_url).
+ */
+int gh_cli_main(int argc, wchar_t **argv, wchar_t *startup_url, size_t startup_cap);
 
 #endif /* GH_COMMON_H */

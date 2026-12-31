@@ -14,11 +14,13 @@ windows/                     Windows C 版（Win32 + WinHTTP，纯 C17）
   src/core.c                 链接解析、路由/镜像 URL 构建、格式化等
   src/http.c                 测速（35 路并发）、探测 Range、分段多线程续传下载
   src/main.c                 Win32 界面（自动测速→自动选线→自动下载/重试续传）
+  src/cli.c                  Windows 命令行模式（-o / -d / -t / -m 等参数，自动测速选最快）
   res/                       图标、清单、资源脚本
   build/                     构建中间产物
-  dist/GHProxyDownloader.exe 可直接运行的成品（Release，约 191 KB，静态链接）
+  dist/GHProxyDownloader.exe 可直接运行的成品（Release，约 210 KB，静态链接，同时支持 GUI 与命令行）
   tests/cli_test.c           核心逻辑 CLI 测试
   tests/e2e_runner.py        GUI 端到端自动化测试（ctypes 驱动真实窗口）
+  tests/cli_e2e.py           命令行模式端到端自动化测试
   screenshots/               端到端测试过程截图
 
 android/                     Android Material 3 版（Kotlin + Jetpack Compose）
@@ -50,6 +52,7 @@ android/                     Android Material 3 版（Kotlin + Jetpack Compose�
 | 下载 | 默认 8 线程（可调 1–16），先探测目标是否支持 Range：支持则按每段 ≥256 KB、最多 32 段切分并发下载；不支持则单流下载 |
 | 断点续传 | 下载中写入 `<文件名>.ghdl.part` 和 `<文件名>.ghdl.meta`（分段进度，原子替换）；取消/失败/被杀进程后保留，重试时从已有进度继续；完成后改名为正式文件并清理临时文件 |
 | 一键下载 | 未测速时点"下载"会先自动测速，测完自动用最快线路开始下载 |
+| 命令行（Windows） | 单行命令：`GHProxyDownloader.exe <GitHub链接> [-o 输出位置] [-d 输出目录] [-t 线程数] [-m 线路] [--no-history] [-q]`。省略 `-m` 或不指定加速站点时自动测速（含 GitHub 直连）并选最快站点下载；也可 `-m direct` 不用加速站点，或 `-m <域名/编号>` 指定站点；支持断点续传、进度与测速结果输出、退出码。详见下文"命令行模式" |
 | 重试 | 历史里对未完成条点"重试下载"：若当前测速结果不是该链接的，会先为该链接自动测速（为续传选最快线路），完成后自动继续下载 |
 | 下载历史 | TSV 持久化（`GHASPART-HISTORY-1`）：文件名、大小、线路、进度/百分比、状态（下载中/已完成/失败/已取消/已中断）、时间、线程数、错误信息；最新在前；可重试、打开、分享、复制链接、删除（未完成的会一并清理临时文件） |
 | 打开 / 分享 | Windows：ShellExecute 打开、剪贴板 CF_HDROP 分享、复制原始链接；Android：ACTION_VIEW + FileProvider、ACTION_SEND 系统分享、ClipboardManager 复制链接 |
@@ -67,7 +70,7 @@ export PATH="/d/DevTools/w64devkit/bin:$PATH"
 cd windows
 windres -I res res/app.rc -O coff -o build/app_res.o
 gcc -std=c17 -O2 -Wall -Wextra -municode -mwindows \
-    src/main.c src/core.c src/http.c build/app_res.o \
+    src/main.c src/cli.c src/core.c src/http.c build/app_res.o \
     -o build/GHProxyDownloader.exe \
     -lwinhttp -lcomctl32 -lshell32 -luser32 -lgdi32 -ladvapi32 -lole32 -lshlwapi -static -s
 # CLI 核心测试
@@ -75,7 +78,50 @@ gcc -std=c17 -O2 -Wall -Wextra -municode tests/cli_test.c src/core.c src/http.c 
     -o build/core_tests.exe -lwinhttp -static
 ```
 
-成品：`windows/dist/GHProxyDownloader.exe`（无外部 DLL 依赖）。运行时可识别系统环境变量 `HTTPS_PROXY` 走代理。
+成品：`windows/dist/GHProxyDownloader.exe`（无外部 DLL 依赖，同一文件既是图形界面也是命令行程序）。运行时可识别系统环境变量 `HTTPS_PROXY` 走代理。
+
+### 命令行模式
+
+无参数直接运行打开图形界面；带参数运行时进入命令行模式（控制台/管道均输出 UTF-8 文本）：
+
+```bat
+:: 最简用法：不指定加速站点，自动对 GitHub 直连 + 34 个加速站点测速并选最快线路下载到 程序目录\download\
+GHProxyDownloader.exe https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64
+
+:: 指定输出文件（父目录不存在会自动创建）
+GHProxyDownloader.exe https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe -o D:\downloads\jq.exe
+
+:: 指定输出目录、线程数
+GHProxyDownloader.exe https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 -d D:\downloads -t 16
+
+:: 不使用任何加速站点（仅 GitHub 直连）
+GHProxyDownloader.exe https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 -m direct
+
+:: 指定某个加速站点（跳过全量测速），输出到当前目录 jq
+GHProxyDownloader.exe https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 -m gh.monlor.com -o jq
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `<GitHub链接>` / `-u, --url` | GitHub 链接（位置参数，直接跟在程序后即可；支持 Release/Archive/Raw/Gist、`owner/repo` 简写及带镜像前缀的链接） |
+| `-o, --output <文件或目录>` | 输出位置：已存在的目录或以 `\` 结尾视为目录（保存为 `目录\文件名`）；否则视为文件路径。父目录会自动创建 |
+| `-d, --dir <目录>` | 输出目录（不存在会自动创建，文件名由链接解析得到） |
+| `-t, --threads <1-16>` | 下载线程数（默认 8） |
+| `-m, --mirror <线路>` | 线路：`auto`（默认，自动测速选最快）、`direct`（GitHub 直连，不使用加速站点）、站点域名（如 `gh.monlor.com`）或 `--list-routes` 中的编号（0–34）。指定具体线路时跳过全量测速 |
+| `--no-history` | 不写入 `history.tsv` 下载历史（默认写入，与 GUI 共用同一历史文件） |
+| `-q, --quiet` | 精简输出 |
+| `--list-routes` | 列出 GitHub 直连与 34 个加速站点（编号、名称） |
+| `--gui [GitHub链接]` | 打开图形界面（可选预填链接） |
+| `-h, --help` / `-V, --version` | 帮助 / 版本 |
+
+说明：
+
+- 自动模式会对 35 条线路并发测速（10 路并发，每条采样目标文件前 512 KB Range，不含握手/首字节等待），按速度降序列出每条线路结果（成功显示速度与延迟，失败显示中文原因），随后自动用最快线路下载。
+- 默认保存到程序所在目录的 `download\` 子目录；若程序目录不可写则回退到 `%LOCALAPPDATA%\GHProxyDownloader\download\`。
+- 断点续传：下载过程写入 `<输出>.ghdl.part` / `<输出>.ghdl.meta`；按 Ctrl+C 取消、下载失败或进程被结束后再次运行同一命令，会检测到未完成进度并从断点继续，完成后自动改名并清理临时文件。
+- 退出码：`0` 成功，`1` 运行错误，`2` 参数或链接错误，`3` 下载失败，`4` 无可用线路，`130` 已取消（Ctrl+C）。
+- 由于主程序是图形子系统程序，在 `.bat` 批处理中调用时如需等待其结束，请使用 `start /wait GHProxyDownloader.exe ...`（PowerShell、Git Bash 或交互式 cmd 直接调用会自动等待）。
+- 测速与下载均使用与 GUI 相同的引擎；`-m direct` 仅使用 GitHub 直连，不回退到加速站点。
 
 ### 已验证（GUI 端到端自动化 `windows/tests/e2e_runner.py`）
 
@@ -83,7 +129,16 @@ gcc -std=c17 -O2 -Wall -Wextra -municode tests/cli_test.c src/core.c src/http.c 
 - PHASE2：再次下载约 120 ms 后取消 → 生成 `jq-linux-amd64 (1).ghdl.part/.meta`，历史记录"已取消 · 22%"。
 - PHASE3：重启进程 → 历史页选中已取消记录 → 点"重试下载" → 先自动测速（文案提示"正在自动测速（为重试选择最快线路）"）→ 自动续传完成 → sha256 一致，临时文件清除。
 
-截图见 `windows/screenshots/`：`p1_0_initial`、`p1_1_testing`、`p1_2_results`、`p1_4_done`、`p2_2_canceled`、`p3_0_history`、`p3_1_retry_testing`、`p3_2_retry_done`。
+截图见 `windows/screenshots/`：`p1_0_initial`、`p1_1_testing`、`p1_2_results`、`p1_4_done`、`p2_2_canceled`、`p3_0_history`、`p3_1_retry_testing`、`p3_2_retry_done`。加入命令行模式后已重跑该 GUI 回归，三阶段仍全部通过（同一 exe）。
+
+### 已验证（命令行端到端自动化 `windows/tests/cli_e2e.py`，输出 `ALL CLI TESTS PASSED`，约 60 秒）
+
+- 元信息与参数：`--version`（1.1.0）、`--help`、`--list-routes`（35 行：0–33 镜像 + 34 GitHub 直连）正常；未知参数、缺少链接、无效链接、线程越界（`-t 99`）、未知线路、`-o` 与 `-d` 冲突、缺少参数值、多余链接均返回退出码 2 并给出中文错误。
+- 自动测速选最快 + `-o` 文件：`GHProxyDownloader.exe <jq 链接> -o ...\custom\deep\jq-auto.bin -t 8 --no-history` → 解析 → 35 路测速（当次 8 / 35 可用，结果表含“GitHub 直连”及各失败线路原因）→ “已自动选择最快线路 gh.monlor.com（0.80 MB/s）” → 下载完成，2,319,424 字节，sha256 `5942c9b0…19c8ff5` 一致；父目录自动创建，无 `.ghdl.*` 残留（约 18 秒）。
+- 指定线路：`-m gh.monlor.com -d <目录> -q` 跳过测速，保存为 `目录\jq-linux-amd64` 并校验 sha256；`--mirror=gh.monlor.com --output=<文件>` 输出“已指定线路：gh.monlor.com（跳过测速）”且不进行全量测速。
+- 不使用加速站点：`-m direct` 输出“已指定线路：GitHub 直连（跳过测速）”，不回退到镜像；本次测试时本机直连 GitHub 返回 HTTP 504，程序按约定以退出码 3 干净失败并打印错误（直连下载逻辑与 GUI 直连线路相同）。
+- 断点续传：指定线路下载中，在 `.ghdl.meta` 记录进度 706,103 字节时强杀进程，`.ghdl.part`（预分配 2,319,424）与 `.ghdl.meta`（282 字节）保留；重新运行同一命令提示“检测到未完成的下载进度，将从断点继续（断点续传）”，2.6 秒完成，sha256 一致，临时文件清除。
+- 默认目录 + 历史：把 exe 复制到独立目录后运行无选项单行命令 `<exe> <链接> -t 8` → 自动测速选最快并下载到 `程序目录\download\jq-linux-amd64`（sha256 一致），同目录生成 `history.tsv`，包含已完成记录（状态 `1`、线路、大小/已下载 2319424、8 线程），并提示“已记录到下载历史”。所有临时测试目录已清理。
 
 ---
 
